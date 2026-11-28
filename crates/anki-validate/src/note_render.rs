@@ -112,16 +112,6 @@ pub fn render_document(doc: &NoteDocument) -> Result<RenderedNotes, RenderError>
     }
 
     let source_refs = collect_unique_sources(&doc.fontes);
-    if !source_refs.is_empty() {
-        let refs_joined = source_refs
-            .iter()
-            .map(|r| escape_html_pipe(r))
-            .collect::<Vec<_>>()
-            .join("; ");
-        html.push_str("<footer class=\"anki-sources\"><small><b>Fonte:</b> <cite>");
-        html.push_str(&refs_joined);
-        html.push_str("</cite></small></footer>");
-    }
 
     Ok(RenderedNotes {
         html,
@@ -520,7 +510,27 @@ mod tests {
         assert!(out.html.contains("<details class=\"anki-detail\">"));
         assert!(out.html.contains("anki-callout--trap"));
         assert!(out.html.contains("class=\"anki-table"));
-        assert!(out.html.ends_with("</cite></small></footer>"));
+        assert!(!out.html.contains("anki-sources"));
+        assert!(!out.html.contains("<footer"));
+        assert!(!out.html.contains("Diretriz SBC 2024"));
+    }
+
+    #[test]
+    fn sources_without_blocks_render_empty_notes_html_and_keep_source_refs() {
+        let doc = NoteDocument {
+            blocos: vec![],
+            fontes: vec![NoteSource {
+                titulo: "Diretriz SBC 2024".into(),
+                localizacao: Some(SourceLocation::Pdf {
+                    pagina: std::num::NonZeroU64::new(10).unwrap(),
+                }),
+                trecho: Some("Trecho de evidência".into()),
+            }],
+        };
+
+        let out = render_document(&doc).expect("render válido");
+        assert!(out.html.is_empty());
+        assert_eq!(out.source_refs, vec!["Diretriz SBC 2024, p. PDF 10."]);
     }
 
     #[test]
