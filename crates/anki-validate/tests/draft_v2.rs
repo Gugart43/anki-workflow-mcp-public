@@ -136,6 +136,9 @@ fn test_compile_drafts_single_path_with_canonical_notes() {
     assert!(notes.contains("anki-callout--trap"));
     assert!(notes.contains("Nem sempre a tríade completa está presente"));
     assert!(!notes.contains("Beck triad is classically described")); // Trecho de evidência não vaza
+    assert!(!notes.contains("Braunwald Cardiologia")); // Fonte citada apenas em Referências
+    assert!(!notes.contains("anki-sources"));
+    assert!(!notes.contains("<footer"));
 
     let refs = fields[5];
     assert!(refs.contains("SBC 2024"));
@@ -416,7 +419,18 @@ fn test_compile_drafts_with_mode_strict_v2_accepts_canonical_note_document() {
     assert!(strict_notes.contains("<section class=\"anki-note-section\">"));
     assert!(strict_notes.contains("Texto canônico preservado."));
     assert!(strict_notes.contains("anki-callout--pearl"));
-    assert!(strict_notes.contains("<cite>Fonte Canônica, p. PDF 12.</cite>"));
+    assert!(!strict_notes.contains("Fonte Canônica"));
+    assert!(!strict_notes.contains("anki-sources"));
+    assert!(!strict_notes.contains("<footer"));
+
+    let strict_refs = strict["qa_csv"]
+        .as_str()
+        .expect("qa_csv string")
+        .lines()
+        .nth(1)
+        .and_then(|line| line.split('|').nth(5))
+        .expect("refs field");
+    assert_eq!(strict_refs, "Fonte Canônica, p. PDF 12.");
 
     // HTML idêntico ao caminho legado: o modo só muda o que é aceito, não o render.
     let legacy = compile_drafts(&[draft], true, true, "").expect("legacy_compat must compile");

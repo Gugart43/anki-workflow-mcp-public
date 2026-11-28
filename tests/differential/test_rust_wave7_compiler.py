@@ -332,6 +332,8 @@ def test_compile_draft_parity(drafts: list[dict], options: dict, run_oracle: Ora
         if r_idx == 0:
             assert r_row[3] == p_row[3]
         else:
+            assert "anki-sources" not in r_row[3]
+            assert "<footer" not in r_row[3]
             for marker in expected_markers:
                 assert marker in r_row[3]
 
@@ -345,6 +347,8 @@ def test_compile_draft_parity(drafts: list[dict], options: dict, run_oracle: Ora
         if r_idx == 0:
             assert r_row[1] == p_row[1]
         else:
+            assert "anki-sources" not in r_row[1]
+            assert "<footer" not in r_row[1]
             for marker in expected_markers:
                 assert marker in r_row[1]
 

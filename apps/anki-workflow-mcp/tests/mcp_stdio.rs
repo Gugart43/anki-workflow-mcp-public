@@ -1220,6 +1220,17 @@ fn mcp_stdio_compile_mode_contract_and_gating() {
         .to_string();
     assert!(canonical_csv.contains("anki-note-section"));
     assert!(canonical_csv.contains("Texto canonico sintetico."));
+    let canonical_row: Vec<&str> = canonical_csv
+        .lines()
+        .nth(1)
+        .expect("compiled QA row")
+        .split('|')
+        .collect();
+    assert_eq!(canonical_row.len(), 7);
+    assert!(!canonical_row[3].contains("Fonte sintetica"));
+    assert!(!canonical_row[3].contains("anki-sources"));
+    assert!(!canonical_row[3].contains("<footer"));
+    assert_eq!(canonical_row[5], "Fonte sintetica.");
 
     // 5. compile_mode inválido => INVALID_ARGUMENTS com path do enum (deny_unknown_fields/enum fechado).
     let invalid_mode_resp = compile_drafts_call(
