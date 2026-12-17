@@ -456,7 +456,17 @@ fn compile_batch_outcome(
             let mut buf = String::new();
             for fig in &figs {
                 match serde_json::from_value::<crate::media_figure::MediaFigure>(fig.clone()) {
-                    Ok(figure) => buf.push_str(&render_media_figure(&figure)),
+                    Ok(figure) => {
+                        let rendered = render_media_figure(&figure);
+                        if rendered.is_empty() && !figure.filename.trim().is_empty() {
+                            draft_errors.push(format!(
+                                "drafts[{idx}]: Unsafe media filename: {:?}",
+                                figure.filename
+                            ));
+                        } else {
+                            buf.push_str(&rendered);
+                        }
+                    }
                     Err(err) => draft_errors.push(format!("drafts[{idx}]: {err}")),
                 }
             }

@@ -44,7 +44,7 @@ Além da estrutura CSV/Cloze e do grafo `Source -> Obligation -> Binding -> Evid
 
 | Código | Severidade | O que detecta |
 |---|---|---|
-| `QUALITY.UNSAFE_HTML` | `Critical` | HTML inseguro: atributos/eventos ativos (`onclick`, `onload`, `onerror`), estilos com `url(...)`/`expression(...)`, ou URIs remotas/inline data (`src="http..."`, `src="data:..."`). |
+| `QUALITY.UNSAFE_HTML` | `Critical` | HTML inseguro: atributos fora da allowlist, eventos `on*`, `style`/`title`/`scope`, URIs remotas/inline data ou nomes de arquivo de mídia inseguros. |
 | `QUALITY.DUPLICATE_RETRIEVAL` | `Critical` | Mesmo par `(prompt_visível, alvo_recuperado)` normalizado em cartões distintos, mesmo com markup HTML diferente. |
 | `QUALITY.BINARY_CHOICE_CLOZE` | `Critical` | Escolhas binárias fechadas entre colchetes com barra (ex.: `[A / B]`, `[sim/não]`), preservando unidades (`[mg/dL]`) e posologias (`[12/12h]`). |
 | `QUALITY.ALLINONE_MC_LEAK` | `Critical` | Comandos de múltipla escolha (`é incorreto afirmar`, `assinale a alternativa`, `exceto:`) ou vetores de gabarito (`1 0 0 0 0`). |
@@ -58,14 +58,14 @@ Além da estrutura CSV/Cloze e do grafo `Source -> Obligation -> Binding -> Evid
 | `QUALITY.GENERIC_IMG_ALT` | `Warn` | `<img>` sem `alt` ou com `alt` genérico (`img`, `imagem`, `foto`, `figura`). |
 | `QUALITY.NEAR_DUPLICATE_WARN` | `Warn` | Sobreposição lexical (`Jaccard >= 0.70`) no mesmo `Campo de Estudo` entre cartões distintos. |
 
-### Segurança de HTML e Limites dos Formatadores Legados
+### Segurança de HTML e allowlist de atributos
 
-O compilador Rust (`compile_drafts`) e o gate determinístico aplicam rejeição estrita (fail-closed) contra qualquer construção de HTML ativo que possa introduzir scripts, execução no webview do Anki ou carregamento remoto de recursos:
-- **Atributos e eventos ativos:** Qualquer manipulador como `onclick`, `onload`, `onerror`, `onmouseover`, etc., é terminantemente recusado.
-- **Estilos perigosos:** Propriedades `style` contendo `url(...)`, `expression(...)` ou comportamentos dinâmicos são rejeitadas.
-- **URIs remotas e dados embutidos:** Atributos `src` apontando para protocolos remotos (`http://`, `https://`) ou esquemas de dados embutidos (`data:`) são bloqueados com o código `QUALITY.UNSAFE_HTML` (`Critical`). Imagens locais devem referenciar nomes simples de arquivo devidamente namespaced.
+O compilador Rust (`compile_drafts`), o gate determinístico e os helpers Python aplicam rejeição estrita (fail-closed) contra HTML ativo, carregamento remoto e sintaxe ambígua:
+- **Allowlist explícita:** somente `class` é aceito globalmente; `img` admite `src`, `alt`, `width` e `height`; `td`/`th` admitem `colspan` e `rowspan`. Dimensões e spans devem ser inteiros ASCII positivos.
+- **Atributos recusados:** atributos arbitrários ou booleanos, `style`, `title`, `scope` e qualquer manipulador `on*` (`onclick`, `onload`, `onerror` etc.) são rejeitados; atributos seguros são reconstruídos com escaping.
+- **URIs e mídia local:** `src` deve ser um nome de arquivo ASCII local não vazio, sem `..`, protocolos remotos (`http://`, `https://`) ou esquemas de dados (`data:`). Nomes inseguros em `MediaFigure` e compilação são recusados.
 
-> **Distinção Fundamental de Segurança:** Os helpers legados `sanitize_field` e `render_media_figure` permanecem como formatadores de compatibilidade destinados à normalização e escaping estrutural de strings. Eles **NÃO** atuam como sanitizadores de segurança. O bloqueio contra HTML ativo reside exclusivamente na lógica fail-closed do compilador Rust e do validador `quality_v1` (`QUALITY.UNSAFE_HTML`).
+O `check_csv` reporta violações como `FMT.ATTR_FORBIDDEN` (`Critical`), enquanto o gate `quality_v1` classifica HTML inseguro como `QUALITY.UNSAFE_HTML` (`Critical`). `sanitize_field` e `render_media_figure` também aplicam a política de sanitização; não são apenas escapadores de compatibilidade.
 
 ## Modos e notas estruturadas
 

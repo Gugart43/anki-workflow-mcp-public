@@ -140,7 +140,13 @@ def compile_drafts_to_csv(
         # 4. Format 'Imagens Relacionadas'
         figs: list[MediaFigure] = card.all_figures()
         if figs:
-            rendered_img = "".join(f.render_html() for f in figs)
+            rendered_figures: list[str] = []
+            for figure in figs:
+                rendered = figure.render_html()
+                if not rendered and figure.filename.strip():
+                    raise ValueError(f"Unsafe media filename in draft: {figure.filename!r}")
+                rendered_figures.append(rendered)
+            rendered_img = "".join(rendered_figures)
             stats["illustrated_cards"] += 1
         else:
             rendered_img = ""

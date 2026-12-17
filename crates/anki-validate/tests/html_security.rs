@@ -1,6 +1,7 @@
 //! Security boundaries for the Rust-first compiler and quality gate.
-use anki_domain::{CLOZE_HEADER_CANONICAL, QA_HEADER_CANONICAL};
-use anki_validate::{QualityInput, QualityMode, compile_drafts, prepare_quality};
+use anki_domain::{CLOZE_HEADER_CANONICAL, NoteType, QA_HEADER_CANONICAL, Severity};
+use anki_validate::csv_structure::check_csv;
+use anki_validate::{QualityInput, QualityMode, compile_drafts, prepare_quality, sanitize_field};
 use serde_json::json;
 
 #[test]
@@ -29,6 +30,12 @@ fn compiler_rejects_injected_media_and_obfuscated_active_content() {
         r#"<b oNcLiCk = 'alert(1)'>Alpha</b>"#,
         r#"<span style="background:url(https://example.invalid/x)">Alpha</span>"#,
         r#"<span style="background:u&#114;l(x)">Alpha</span>"#,
+        r#"<span style="color:red">Alpha</span>"#,
+        r#"<span title="x">Alpha</span>"#,
+        r#"<td scope="row">Alpha</td>"#,
+        r#"<span class>Alpha</span>"#,
+        r#"<img src="x.png" src="y.png">"#,
+        r#"<img/src=x.png>"#,
     ] {
         let draft =
             json!({"tipo":"QA", "enunciado_ou_sentenca":"Synthetic prompt?", "resposta": payload});
@@ -49,8 +56,200 @@ fn compiler_rejects_injected_media_and_obfuscated_active_content() {
 }
 
 #[test]
+fn sanitizer_enforces_attribute_policy_and_fail_closed_syntax() {
+    for (raw, expected, fix) in [
+        (
+            "<b oNcLiCk = 'alert(1)'>Alpha</b>",
+            "<b>Alpha</b>",
+            "removed_attribute_onclick",
+        ),
+        (
+            r#"<img src="x.png" src="y.png">"#,
+            r#"<img src="x.png">"#,
+            "removed_attribute_src",
+        ),
+        ("<img/src=x.png>", "<img>", "removed_attribute_/"),
+        (
+            r#"<img src="x"onerror="alert(1)">"#,
+            "<img>",
+            "removed_attribute_?",
+        ),
+        (
+            "<span class>A</span>",
+            "<span>A</span>",
+            "removed_attribute_class",
+        ),
+        (
+            r#"<b onclick=alert(1)>A</b onclick="x">"#,
+            "<b>A</b>",
+            "removed_attribute_onclick",
+        ),
+        (
+            r#"<span style="color:red">A</span>"#,
+            "<span>A</span>",
+            "removed_attribute_style",
+        ),
+        (
+            r#"<span title="x">A</span>"#,
+            "<span>A</span>",
+            "removed_attribute_title",
+        ),
+    ] {
+        let (clean, fixes) = sanitize_field(raw, true, false);
+        assert_eq!(clean, expected, "input: {raw}");
+        assert!(
+            fixes.iter().any(|item| item == fix),
+            "input: {raw}; fixes: {fixes:?}"
+        );
+        let (again, second_fixes) = sanitize_field(&clean, true, false);
+        assert_eq!(again, clean, "input: {raw}");
+        assert!(
+            second_fixes.is_empty(),
+            "input: {raw}; fixes: {second_fixes:?}"
+        );
+    }
+}
+
+#[test]
+fn sanitizer_preserves_safe_values_and_rejects_unsafe_ones() {
+    let safe = r#"<figure class="anki-figure"><img src="fig_1.png" alt="A &amp; B" width="10" height="20"></figure><table><tr><td colspan="2" rowspan="1">A</td></tr></table>"#;
+    let (clean, fixes) = sanitize_field(safe, true, false);
+    assert_eq!(clean, safe);
+    assert!(fixes.is_empty());
+
+    let (clean, fixes) = sanitize_field(r#"<img src=x.png alt="a > b & c &amp; d">"#, true, false);
+    assert_eq!(clean, r#"<img src="x.png" alt="a &gt; b &amp; c &amp; d">"#);
+    assert!(fixes.is_empty());
+
+    for (raw, attribute) in [
+        (r#"<img src="javascript:alert(1)">"#, "src"),
+        (r#"<img src="java&#115;cript:alert(1)">"#, "src"),
+        (r#"<img src="../x.png">"#, "src"),
+        (r#"<img src="https://example.invalid/x.png">"#, "src"),
+        (r#"<img src="x.png" width="0">"#, "width"),
+        (r#"<td colspan="-1">A</td>"#, "colspan"),
+        (r#"<td colspan="0">A</td>"#, "colspan"),
+    ] {
+        let (clean, fixes) = sanitize_field(raw, true, false);
+        assert!(
+            !clean.contains(&format!("{attribute}=")),
+            "input: {raw}; clean: {clean}"
+        );
+        assert!(fixes.contains(&format!("removed_attribute_{attribute}")));
+    }
+
+    for raw in [
+        r#"<b onclick="alert(1)>Alerta</b>"#,
+        r#"<span class=a"b>"#,
+        "<span class='nl>x</span>",
+    ] {
+        let (clean, fixes) = sanitize_field(raw, true, false);
+        assert!(clean.contains("&lt;"), "input: {raw}; clean: {clean}");
+        assert!(fixes.contains(&"escaped_malformed_tag".to_string()));
+        let (again, second_fixes) = sanitize_field(&clean, true, false);
+        assert_eq!(again, clean);
+        assert!(second_fixes.is_empty());
+    }
+}
+
+#[test]
+fn sanitizer_html5_comment_boundaries_do_not_hide_active_markup() {
+    for (raw, expected) in [
+        (
+            "<!--><img src=x onerror=alert(1)>-->",
+            "<!--><img src=\"x\">--&gt;",
+        ),
+        (
+            "<!---><img src=x onerror=alert(1)>",
+            "<!---><img src=\"x\">",
+        ),
+        (
+            "<!-- --!><img src=x onerror=alert(1)>",
+            "<!-- --!><img src=\"x\">",
+        ),
+    ] {
+        let (clean, fixes) = sanitize_field(raw, true, false);
+        assert_eq!(clean, expected, "input: {raw}");
+        assert!(!clean.contains("onerror"));
+        assert!(fixes.contains(&"removed_attribute_onerror".to_string()));
+    }
+
+    let inert = "<!-- <b onclick=\"x\"> inert </b> --><span class=\"alerta\">A</span>";
+    assert_eq!(
+        sanitize_field(inert, false, false),
+        (inert.to_string(), vec![])
+    );
+
+    let csv = format!(
+        "{QA_HEADER_CANONICAL}\nPergunta?|<!--><img src=x onerror=alert(1)>-->|Neuro|||Ref|tag\n"
+    );
+    assert!(
+        check_csv(&csv, NoteType::Qa, true)
+            .iter()
+            .any(|diagnostic| diagnostic.code == "FMT.ATTR_FORBIDDEN")
+    );
+}
+
+#[test]
+fn csv_check_emits_critical_attribute_diagnostics_with_fix_preview() {
+    let value =
+        r#"<b onclick="steal()" style="color:red">Alerta</b><b onclick="again()">Outra</b>"#;
+    let csv = format!("{QA_HEADER_CANONICAL}\nPergunta?|{value}|Neuro|||Ref|tag\n");
+    let diagnostics = check_csv(&csv, NoteType::Qa, true);
+    let attributes: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "FMT.ATTR_FORBIDDEN")
+        .collect();
+    assert_eq!(attributes.len(), 2);
+    assert!(
+        attributes
+            .iter()
+            .all(|diagnostic| diagnostic.severity == Severity::Critical)
+    );
+    assert!(
+        attributes
+            .iter()
+            .all(|diagnostic| diagnostic.row == Some(2))
+    );
+    assert!(
+        attributes
+            .iter()
+            .all(|diagnostic| diagnostic.field.as_deref() == Some("Resposta"))
+    );
+    assert!(
+        attributes
+            .iter()
+            .all(|diagnostic| diagnostic.auto_fix_available)
+    );
+    assert!(
+        attributes.iter().all(
+            |diagnostic| diagnostic.fix_preview.as_deref() == Some("<b>Alerta</b><b>Outra</b>")
+        )
+    );
+    assert!(csv.contains(r#"onclick="steal()""#));
+
+    let malformed = format!(
+        "{QA_HEADER_CANONICAL}\nPergunta?|<b onclick=\"alert(1)>Alerta</b>|Neuro|||Ref|tag\n"
+    );
+    assert!(
+        check_csv(&malformed, NoteType::Qa, true)
+            .iter()
+            .any(|diagnostic| diagnostic.code == "FMT.ATTR_FORBIDDEN")
+    );
+
+    let safe = format!(
+        "{QA_HEADER_CANONICAL}\nPergunta?|<span class=\"alerta\">A</span>|<table><tr><td colspan=\"2\">B</td></tr></table>|||Ref|tag\n"
+    );
+    assert!(
+        !check_csv(&safe, NoteType::Qa, true)
+            .iter()
+            .any(|diagnostic| diagnostic.code == "FMT.ATTR_FORBIDDEN")
+    );
+}
+
+#[test]
 fn compiler_preserves_safe_rich_notes_and_local_media() {
-    let draft = json!({"tipo":"QA", "enunciado_ou_sentenca":"Synthetic prompt?", "resposta":"Alpha", "notas_adicionais":"<span class=\"destaque\" style=\"color: red\">Useful explanation.</span>", "figuras_notas":[{"filename":"demo_shape.png", "caption":"Synthetic shape with a labeled boundary."}]});
+    let draft = json!({"tipo":"QA", "enunciado_ou_sentenca":"Synthetic prompt?", "resposta":"Alpha", "notas_adicionais":"<span class=\"destaque\">Useful explanation.</span>", "figuras_notas":[{"filename":"demo_shape.png", "caption":"Synthetic shape with a labeled boundary."}]});
     let compiled = compile_drafts(&[draft], true, true, "").unwrap();
     let csv = compiled["qa_csv"].as_str().unwrap();
     assert!(csv.contains("Useful explanation."));
@@ -89,7 +288,8 @@ fn compiler_accepts_benign_html_serialization_forms() {
         "<IMG SRC=\"demo_shape.png\" ALT=\"Alternative illustration\">",
         "<p>Alpha</p><!-- benign comment -->",
         "<span class=\"destaque \">Alpha</span>",
-        "<span title=\"a &gt; b\">Alpha</span>",
+        "<img src=\"demo_shape.png\" alt=\"Alternative illustration\" width=\"10\" height=\"20\">",
+        "<table><tr><td colspan=\"2\" rowspan=\"1\">Alpha</td></tr></table>",
     ];
 
     for payload in safe_payloads {

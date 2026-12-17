@@ -501,7 +501,7 @@ def test_canonical_v2_blocks_are_not_flagged_as_forbidden_tags():
         '<section class="anki-note-section">'
         '<h2 class="anki-kv-section">Tratamento</h2>'
         '<dl class="anki-kv">'
-        '<dt class="anki-kv-section"><abbr title="Ativador do plasminogênio tecidual">tPA</abbr></dt>'
+        '<dt class="anki-kv-section"><abbr>tPA</abbr></dt>'
         "<dd>Alteplase EV</dd>"
         "</dl>"
         '<details class="anki-details"><summary class="hint-summary">Ver detalhe</summary>'

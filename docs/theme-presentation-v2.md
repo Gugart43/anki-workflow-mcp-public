@@ -155,11 +155,13 @@ Os comandos descritos abaixo são fornecidos como diretriz formal de execução 
 ### 7.1. Verificação do Servidor TypeScript de Visualização
 ```bash
 cd tools/anki-theme-preview-mcp
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
+npm ci --ignore-scripts
 npm run typecheck
 npm test
+npm audit --audit-level=high
 ```
+
+O job `theme-preview` de `.github/workflows/ci.yml` executa esses gates com Node 24 quando o pacote ou o workflow muda, e o job agregado `test` falha se ele não passar. O Dependabot monitora `tools/anki-theme-preview-mcp` semanalmente. Localmente, `just theme-preview-check` executa a mesma sequência a partir da raiz.
 
 ### 7.2. Verificação do Servidor Rust de Auditoria
 ```bash

@@ -19,7 +19,11 @@ import re
 
 from anki_mcp.core import vocab
 from anki_mcp.core.rows import split_row
-from anki_mcp.core.sanitize import sanitize_field
+from anki_mcp.core.sanitize import (
+    _comment_spans,
+    find_forbidden_attributes,
+    sanitize_field,
+)
 from anki_mcp.models import CLOZE_FIELDS, QA_FIELDS, Diagnostic
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -44,23 +48,22 @@ _CLASS_ATTR_RE = re.compile(
     re.IGNORECASE,
 )
 _DOLLAR_MATH = re.compile(r"(?<![a-zA-Z])\$(?!\$)")  # single $, not $$
-_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-
-
 def _mask_comments(value: str) -> tuple[str, int]:
     """Replace HTML comments with an inert, same-length run of ``#``.
 
     Comment content is never rendered, so it must not be parsed as markup nor
     contribute phantom diagnostics. Returns the masked text and the count.
     """
+    out: list[str] = []
+    pos = 0
     count = 0
-
-    def _repl(m: re.Match[str]) -> str:
-        nonlocal count
+    for start, end in _comment_spans(value):
+        out.append(value[pos:start])
+        out.append("#" * (end - start))
         count += 1
-        return "#" * len(m.group(0))
-
-    return _COMMENT_RE.sub(_repl, value), count
+        pos = end
+    out.append(value[pos:])
+    return "".join(out), count
 
 
 def check_bom(raw_bytes: bytes) -> list[Diagnostic]:
@@ -179,6 +182,7 @@ def check_csv(
 
             # Check 7: forbidden tags
             diags.extend(_check_tags(masked, lineno, field_name, is_images_field))
+            diags.extend(_check_attributes(masked, lineno, field_name, is_images_field))
 
             # Check 7b: semantic vocabulary (class names) — WARN only
             diags.extend(_check_classes(masked, lineno, field_name))
@@ -269,6 +273,35 @@ def _check_classes(value: str, row: int, field: str) -> list[Diagnostic]:
                         + ", ".join(f".{c}" for c in sorted(vocab.ALLOWED_CLASSES)),
                     )
                 )
+    return diags
+
+
+def _check_attributes(
+    value: str, row: int, field: str, is_images_field: bool
+) -> list[Diagnostic]:
+    forbidden = find_forbidden_attributes(value)
+    if not forbidden:
+        return []
+    sanitized, _actions = sanitize_field(value, is_images_field=is_images_field)
+    auto_fix_available = sanitized != value
+    fix_preview = sanitized[:200] if auto_fix_available else None
+    diags: list[Diagnostic] = []
+    seen: set[tuple[str, str]] = set()
+    for tag, name in forbidden:
+        if (tag, name) in seen:
+            continue
+        seen.add((tag, name))
+        diags.append(
+            Diagnostic.from_code(
+                "FMT.ATTR_FORBIDDEN",
+                f"Row {row}, field '{field}': attribute '{name}' is not allowed on <{tag}> or has an unsafe value",
+                row=row,
+                field=field,
+                suggestion=f"Remove the attribute '{name}' from <{tag}>",
+                auto_fix_available=auto_fix_available,
+                fix_preview=fix_preview,
+            )
+        )
     return diags
 
 

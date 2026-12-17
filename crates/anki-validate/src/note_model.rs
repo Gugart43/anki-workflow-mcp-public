@@ -400,6 +400,9 @@ fn is_unsafe_figure_filename(filename: &str) -> Option<&'static str> {
     {
         return Some("caracteres delimitadores de HTML não permitidos no nome do arquivo");
     }
+    if !crate::html_security::safe_img_src(filename) {
+        return Some("nome de arquivo local inválido");
+    }
     None
 }
 

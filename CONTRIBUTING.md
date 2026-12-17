@@ -36,7 +36,7 @@ just setup
 
 ## Validação pré-PR
 
-Antes de abrir um PR, execute o gate unificado (espelha exatamente `.github/workflows/ci.yml`):
+Antes de abrir um PR, execute o gate unificado local (o CI adiciona a matriz Linux/Windows e os contratos TypeScript de `.github/workflows/ci.yml`):
 
 ```bash
 just check
@@ -46,6 +46,7 @@ Receitas individuais disponíveis no `justfile`:
 - `just rust-check` — `cargo fmt --check`, `clippy -D warnings` e `cargo test --workspace --locked`
 - `just py-check` — `ruff check`, `mypy src` e `pytest --ignore=tests/differential`
 - `just parity` — compila o binário Rust (`--locked --features oracle`) e executa `tests/differential/`
+- `just theme-preview-check` — instala com `npm ci --ignore-scripts` e executa typecheck, testes Vitest e auditoria npm de `tools/anki-theme-preview-mcp`
 - `just contracts-check` — detecta drift nos contratos legados sem falsos positivos em `server_meta.json`
 - `just build-release` — gera o binário otimizado `target/release/anki-workflow-mcp`
 - `just fmt` — formata tanto Rust quanto Python
@@ -58,7 +59,7 @@ Receitas individuais disponíveis no `justfile`:
 - **Preservação de Compatibilidade:** O cálculo canônico de recibo `compute_receipt_v1`, os delimitadores de linha (`split_row`), os campos AnkiMBR e as convenções de CSV devem manter paridade absoluta bit a bit com os fixtures golden. Mudanças de contrato exigem revisão explícita.
 - **Limites Epistemológicos:** O gate `quality_v1` valida consistência de fontes, cobertura de obrigações e estrutura em memória. Em todas as avaliações, `export_authorized` e `clinical_correctness_certified` permanecem estritamente `false`. Não afirme validação médica, semântica ou eficácia pedagógica a partir de métricas automatizadas.
 - **Atomicidade e HTML:** O comprimento das notas adicionais isoladamente não deve ser classificado como falha crítica de atomicidade quando a cobrança for unívoca. Preserve tabelas e figuras nas notas (`tabelas_notas`, `figuras_notas`) com HTML seguro (`<figure>`, `<figcaption>`).
-- **Segurança Fail-Closed de HTML vs. Formatadores:** O compilador Rust (`compile_drafts`) e o gate de qualidade rejeitam ativamente atributos/eventos ativos (`onclick`, `onload`, `onerror`), estilos com `url(...)`/`expression(...)` e URIs remotas ou inline data (`src="http..."`, `src="data:..."`), emitindo `QUALITY.UNSAFE_HTML` (`Critical`). Os helpers legados `sanitize_field` e `render_media_figure` são apenas formatadores/escapadores de compatibilidade de strings, **NÃO** sanitizadores de segurança.
+- **Segurança Fail-Closed de HTML e atributos:** O compilador Rust (`compile_drafts`), o gate de qualidade e os helpers Python `sanitize_field`/`render_media_figure` aplicam a mesma política de allowlist: somente `class` global; `src`/`alt`/`width`/`height` em `img`; `colspan`/`rowspan` em `td`/`th`. Atributos arbitrários ou booleanos, `style`, `title`, `scope`, eventos `on*`, URLs remotas/data e nomes de arquivo inseguros não são aceitos. Regressões devem cobrir sintaxe malformada, entidades, valores perigosos e paridade Python/Rust; `check_csv` emite `FMT.ATTR_FORBIDDEN` e o gate `quality_v1` emite `QUALITY.UNSAFE_HTML`, ambos `Critical`.
 
 ---
 

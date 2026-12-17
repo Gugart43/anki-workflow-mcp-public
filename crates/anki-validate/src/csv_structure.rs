@@ -1,6 +1,6 @@
 //! Structural CSV, HTML tag/class, entity, and MathJax checks (`checks/csv_structure.py`).
 
-use crate::sanitize::sanitize_field;
+use crate::sanitize::{comment_spans, find_forbidden_attributes, sanitize_field};
 use crate::vocab::{
     ALLOWED_CLASSES, is_always_allowed_tag, is_images_only_tag, is_paired_tag, unknown_classes,
 };
@@ -18,6 +18,8 @@ pub const CODE_FMT_ENTITY_MISSING: DiagnosticCode =
     DiagnosticCode::from_static("FMT.ENTITY_MISSING");
 pub const CODE_FMT_AMP_RAW: DiagnosticCode = DiagnosticCode::from_static("FMT.AMP_RAW");
 pub const CODE_FMT_CLASS_UNKNOWN: DiagnosticCode = DiagnosticCode::from_static("FMT.CLASS_UNKNOWN");
+pub const CODE_FMT_ATTR_FORBIDDEN: DiagnosticCode =
+    DiagnosticCode::from_static("FMT.ATTR_FORBIDDEN");
 pub const CODE_FMT_TAG_FORBIDDEN: DiagnosticCode = DiagnosticCode::from_static("FMT.TAG_FORBIDDEN");
 pub const CODE_FMT_TAG_UNCLOSED: DiagnosticCode = DiagnosticCode::from_static("FMT.TAG_UNCLOSED");
 pub const CODE_FMT_HEADER_MISMATCH: DiagnosticCode =
@@ -38,23 +40,23 @@ static TAG_RE: LazyLock<Regex> = LazyLock::new(|| {
 static TAG_NAME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^/?([a-zA-Z][a-zA-Z0-9]*)").expect("valid tag name regex"));
 
-static COMMENT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").expect("valid comment regex"));
-
 static CLASS_ATTR_INNER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#)
         .expect("valid class attr regex")
 });
 
 fn mask_comments(value: &str) -> (String, usize) {
+    let mut output = String::with_capacity(value.len());
+    let mut pos = 0usize;
     let mut count = 0usize;
-    let masked = COMMENT_RE
-        .replace_all(value, |caps: &regex::Captures<'_>| {
-            count += 1;
-            "#".repeat(caps[0].chars().count())
-        })
-        .into_owned();
-    (masked, count)
+    for (start, end) in comment_spans(value) {
+        output.push_str(&value[pos..start]);
+        output.extend(std::iter::repeat_n('#', value[start..end].chars().count()));
+        count += 1;
+        pos = end;
+    }
+    output.push_str(&value[pos..]);
+    (output, count)
 }
 
 /// Check UTF-8 BOM prefix (`FMT.BOM`).
@@ -238,6 +240,47 @@ fn check_classes(value: &str, row: CsvRowNumber, field: &str) -> Vec<Diagnostic>
         }
     }
 
+    diags
+}
+
+fn check_attributes(
+    value: &str,
+    row: CsvRowNumber,
+    field: &str,
+    is_images_field: bool,
+) -> Vec<Diagnostic> {
+    let forbidden = find_forbidden_attributes(value);
+    if forbidden.is_empty() {
+        return Vec::new();
+    }
+    let (sanitized, _) = sanitize_field(value, is_images_field, true);
+    let auto_fix_available = sanitized != value;
+    let fix_preview = if auto_fix_available {
+        Some(sanitized.chars().take(200).collect())
+    } else {
+        None
+    };
+    let mut diags = Vec::new();
+    let mut seen = HashSet::new();
+    for (tag, name) in forbidden {
+        if !seen.insert((tag.clone(), name.clone())) {
+            continue;
+        }
+        diags.push(
+            Diagnostic::new(
+                CODE_FMT_ATTR_FORBIDDEN,
+                Severity::Critical,
+                "anki-formatting-guide",
+                format!(
+                    "Row {row}, field '{field}': attribute '{name}' is not allowed on <{tag}> or has an unsafe value"
+                ),
+            )
+            .with_row(row)
+            .with_field(field)
+            .with_suggestion(format!("Remove the attribute '{name}' from <{tag}>"))
+            .with_auto_fix(auto_fix_available, fix_preview.clone()),
+        );
+    }
     diags
 }
 
@@ -511,6 +554,12 @@ pub fn check_csv(csv_text: &str, note_type: NoteType, enforce_header: bool) -> V
                 is_images_field,
             ));
             diags.extend(check_tags(&masked, row_num, field_name, is_images_field));
+            diags.extend(check_attributes(
+                &masked,
+                row_num,
+                field_name,
+                is_images_field,
+            ));
             diags.extend(check_classes(&masked, row_num, field_name));
             diags.extend(check_mathjax(&masked, row_num, field_name));
         }

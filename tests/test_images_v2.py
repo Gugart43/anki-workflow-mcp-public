@@ -47,7 +47,7 @@ def test_media_figure_clean_html_and_alt():
     )
     assert (
         "<figcaption>Biomicroscopia de lâmpada de fenda mostrando "
-        '"opacificação nuclear" & esclerose</figcaption>' in html
+        '"opacificação nuclear" &amp; esclerose</figcaption>' in html
     )
 
 
@@ -59,7 +59,7 @@ def test_media_figure_empty_caption_renders_figure_img_alt():
     assert "<figcaption" not in html
 
 
-def test_media_figure_explicit_style_supported():
+def test_media_figure_drops_inline_style_and_preserves_semantic_classes():
     fig = MediaFigure(
         filename="neuro_mri.png",
         caption="Legenda descritiva com mais de vinte caracteres clínicos",
@@ -68,33 +68,87 @@ def test_media_figure_explicit_style_supported():
     )
     html = fig.render_html()
 
-    assert '<figure style="margin: 8px">' in html
-    assert '<figcaption style="color: red">' in html
+    assert html.startswith("<figure><img ")
+    assert "<figcaption>" in html
+    assert "style=" not in html
 
-
-def test_media_figure_escapes_every_attribute_value():
-    """B7: filename/style/caption_style must be escaped exactly like Rust's html_escape_attr."""
-    fig = MediaFigure(
-        filename='a"b.png',
+    semantic = MediaFigure(
+        filename="neuro_mri.png",
         caption="Legenda descritiva com mais de vinte caracteres clínicos",
+        style="table",
+        caption_style="color: red",
+    ).render_html()
+    assert semantic.startswith('<figure class="anki-figure anki-table-figure">')
+    assert "style=" not in semantic
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        'a"b.png',
+        "a&b<c>'d.png",
+        "https://example.invalid/x.png",
+        "data:image/png;base64,AAAA",
+        "javascript:alert(1).png",
+        "../x.png",
+        "dir/x.png",
+        "diag 1.png",
+    ],
+)
+def test_media_figure_rejects_unsafe_filenames(filename):
+    assert MediaFigure(filename=filename, caption="Legenda clínica").render_html() == ""
+
+
+def test_compiler_rejects_unsafe_nonempty_media_filename():
+    card = CardDraft(
+        tipo="QA",
+        enunciado_ou_sentenca="Qual o achado?",
+        resposta="Achado clínico.",
+        figura=MediaFigure(filename="../x.png", caption="Legenda clínica"),
+    )
+
+    with pytest.raises(ValueError, match="Unsafe media filename"):
+        compile_drafts_to_csv([card])
+
+
+def test_media_figure_sanitizes_caption_title_and_context():
+    html = MediaFigure(
+        filename="neuro_mri.png",
+        caption='<b onclick="alert(1)">Legenda</b><script>alert(2)</script>',
+        title="T<script>x</script>",
+        context_link='<i onmouseover="x">Ctx</i>',
         style='x" onload="y',
         caption_style='p" onmouseover="q',
-    )
-    html = fig.render_html()
+    ).render_html()
 
-    # The quote never escapes the attribute, so no injected handler can appear.
-    assert 'src="a&quot;b.png"' in html
-    assert '<figure style="x&quot; onload=&quot;y">' in html
-    assert '<figcaption style="p&quot; onmouseover=&quot;q">' in html
-    assert 'onload="y"' not in html
-    assert 'onmouseover="q"' not in html
-    assert html.count("<img") == 1
+    assert "<script" not in html
+    assert "onclick" not in html
+    assert "onmouseover" not in html
+    assert "onload" not in html
+    assert "style=" not in html
+    assert "&lt;script&gt;" in html
+    assert "<b>Legenda</b>" in html
 
-    # &, <, > and ' are escaped too (parity with html_escape_attr in media_figure.rs:47).
-    tricky = MediaFigure(filename="a&b<c>'d.png", caption="", style="a&b<c>")
-    rendered = tricky.render_html()
-    assert 'src="a&amp;b&lt;c&gt;&#x27;d.png"' in rendered
-    assert 'style="a&amp;b&lt;c&gt;"' in rendered
+
+def test_media_figure_html5_comment_boundary_does_not_hide_active_markup():
+    html = MediaFigure(
+        filename="neuro_mri.png",
+        caption="<!--><img src=x onerror=alert(1)>-->",
+    ).render_html()
+
+    assert "onerror" not in html
+    assert "&lt;img src=&quot;x&quot;&gt;" in html
+
+
+def test_media_figure_alt_preserves_entities_without_double_escaping():
+    html = MediaFigure(
+        filename="neuro_mri.png",
+        caption='A &amp; B &copy; &#169; "C"',
+    ).render_html()
+
+    assert 'alt="A &amp; B &copy; &#169; &quot;C&quot;"' in html
+    assert "&amp;amp;" not in html
+    assert "&amp;copy;" not in html
 
 
 # ── Task 2: CardDraft.figuras and all_figures() ─────────────────────────────
@@ -218,7 +272,7 @@ def test_media_figure_build_tool():
         style="margin: 10px;",
     )
     assert styled_res["success"] is True
-    assert 'style="margin: 10px;"' in styled_res["html"]
+    assert "style=" not in styled_res["html"]
     assert "warnings" in styled_res
     assert any("IMG.INLINE_STYLE" in w for w in styled_res["warnings"])
 

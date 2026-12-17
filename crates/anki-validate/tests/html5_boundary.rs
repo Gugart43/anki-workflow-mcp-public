@@ -254,7 +254,7 @@ fn active_content_attacks_fail_closed() {
 #[test]
 fn media_figure_direct_renderer_safety() {
     let dangerous_fig = MediaFigure {
-        filename: "safe.png\" onerror=\"alert(1)".to_string(),
+        filename: "safe.png".to_string(),
         caption: "Shows \"A\" & 'B' <tag>".to_string(),
         title: "Fig 1".to_string(),
         context_link: "".to_string(),
@@ -264,11 +264,16 @@ fn media_figure_direct_renderer_safety() {
     };
 
     let rendered = render_media_figure(&dangerous_fig);
-    // Attributes must be properly escaped, preventing tag breakouts
-    assert!(!rendered.contains("onerror=\"alert(1)\""));
     assert!(!rendered.contains("onmouseover=\"alert(2)\""));
     assert!(!rendered.contains("onfocus=\"alert(3)\""));
+    assert!(!rendered.contains("style="));
     assert!(rendered.contains("&quot;"));
+
+    let unsafe_filename = MediaFigure {
+        filename: "safe.png\" onerror=\"alert(1)".to_string(),
+        ..dangerous_fig.clone()
+    };
+    assert_eq!(render_media_figure(&unsafe_filename), "");
 }
 
 #[test]
@@ -366,10 +371,8 @@ fn alternative_safe_serializations_pass_gate_and_compiler() {
         "<p>Texto</p><!-- comentário benigno -->",
         // espaço à direita em valor de classe
         "<span class=\"destaque \">Destaque</span>",
-        // entidade em atributo (`&gt;` decodificado para `>`)
-        "<span title=\"a &gt; b\">Comparação</span>",
-        // conjunto combinado
-        "<span class=\"destaque \" title=\"a &gt; b\" STYLE=\"color: red\">Combinado</span>",
+        "<img src=\"fig1.png\" alt=\"a &gt; b\">",
+        "<span class=\"destaque \"><b>Combinado</b></span>",
     ];
 
     for case in safe_cases {
