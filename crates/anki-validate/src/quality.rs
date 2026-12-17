@@ -296,9 +296,10 @@ fn normalize_crlf_only(text: &str) -> String {
 }
 
 /// Campos relevantes de um card no CSV de origem, usados para conferir
-/// evidências `scope="notes"` contra o campo `Notas Adicionais` do próprio card.
+/// evidências `scope="notes"` e `scope="context"` contra o próprio card.
 #[derive(Debug, Clone)]
 struct CardFieldText {
+    context: String,
     notes: String,
 }
 
@@ -318,6 +319,7 @@ fn collect_card_field_text(
         map.insert(
             (NoteTypeTag::Qa, row.get()),
             CardFieldText {
+                context: split.cols.first().map_or_else(String::new, String::clone),
                 notes: split.cols.get(3).map_or_else(String::new, String::clone),
             },
         );
@@ -330,6 +332,7 @@ fn collect_card_field_text(
         map.insert(
             (NoteTypeTag::Cl, row.get()),
             CardFieldText {
+                context: split.cols.first().map_or_else(String::new, String::clone),
                 notes: split.cols.get(1).map_or_else(String::new, String::clone),
             },
         );
@@ -906,29 +909,43 @@ fn validate_bindings<'a>(
                 retrieval_evidence_sources.insert(src.id.as_str());
             }
 
-            // Evidência scope="notes" afirma algo sobre o campo 'Notas Adicionais'
-            // do próprio card: até aqui o quote só era conferido contra a fonte.
-            //
-            // Só é avaliada quando o campo é de fato localizável no CSV: uma linha
-            // estruturalmente inválida ou um binding órfão já recebe o diagnóstico
-            // estrutural próprio, e afirmar "quote ausente das notas" aí seria
-            // factualmente falso (não há campo para conferir).
+            // Evidências de campo só são avaliadas quando o campo é localizável no
+            // CSV: linhas estruturalmente inválidas e bindings órfãos já recebem o
+            // diagnóstico estrutural próprio e não podem afirmar ausência no campo.
             if !quote_blank
-                && ev.scope == "notes"
                 && let Ok(key) = &parsed_key
                 && let Some(fields) = card_field_text.get(&(key.note_type, key.source_row))
-                && !quote_occurs_in_field(&fields.notes, &ev.quote)
             {
-                diagnostics.push(
-                    diag_critical(
+                let field_check = match ev.scope.as_str() {
+                    "notes" => Some((
+                        &fields.notes,
+                        "Notas Adicionais",
                         "QUALITY.NOTES_EVIDENCE_QUOTE_NOT_FOUND",
-                        format!(
-                            "Binding {addr_label} evidence[{ev_idx}] quote does not occur in the card's 'Notas Adicionais' field"
-                        ),
-                    )
-                    .with_row(binding.source_row)
-                    .with_field("Notas Adicionais"),
-                );
+                    )),
+                    "context" => Some((
+                        &fields.context,
+                        match key.note_type {
+                            NoteTypeTag::Qa => "Enunciado",
+                            NoteTypeTag::Cl => "Sentença",
+                        },
+                        "QUALITY.CONTEXT_EVIDENCE_QUOTE_NOT_FOUND",
+                    )),
+                    _ => None,
+                };
+                if let Some((field_text, field_name, code)) = field_check
+                    && !quote_occurs_in_field(field_text, &ev.quote)
+                {
+                    diagnostics.push(
+                        diag_critical(
+                            code,
+                            format!(
+                                "Binding {addr_label} evidence[{ev_idx}] quote does not occur in the card's '{field_name}' field"
+                            ),
+                        )
+                        .with_row(binding.source_row)
+                        .with_field(field_name),
+                    );
+                }
             }
         }
 
@@ -1172,7 +1189,7 @@ fn validate_reviews(
 
 fn build_guidance(mode: &str, quality_mode: QualityMode) -> Vec<String> {
     let mut guidance = vec![
-        "Excerpt matching verifies literal substring inclusion only: quotes are compared against caller-supplied QualitySource.text for every scope, and evidence with scope='notes' is additionally required to occur in the card's own 'Notas Adicionais' field (raw HTML or visible text). It does not prove semantic entailment or clinical correctness.".to_owned(),
+        "Excerpt matching verifies literal substring inclusion only: quotes are compared against caller-supplied QualitySource.text for every scope; evidence with scope='context' is additionally required to occur in the card's 'Enunciado' (QA) or 'Sentença' (Cloze), and scope='notes' in 'Notas Adicionais' (raw HTML or visible text). It does not prove semantic entailment or clinical correctness.".to_owned(),
         "QualityReview records are self-reported editorial attestations bound to snapshot_hash, not trusted identities or server-issued export authorizations (clinical_correctness_certified and export_authorized remain false).".to_owned(),
         "Advisory length warnings (e.g., NOTE.LENGTH_WARN, CARD.TOO_LONG_*) remain non-blocking review signals in report.review.".to_owned(),
         "notes_diagnostics is the consultative aggregate of NOTES-field diagnostics (namespace NOTE) copied from review.cards[], deduplicated by card identity and diagnostic content. Note-level WARN diagnostics stay consultative: they never enter report.diagnostics and never change verdict. Note-level CRITICAL diagnostics do block, exactly as before: each one is promoted to report.diagnostics as QUALITY.CARD_CRITICAL, with cause_code preserving the original NOTE.* code and the original suggestion carried over.".to_owned(),
