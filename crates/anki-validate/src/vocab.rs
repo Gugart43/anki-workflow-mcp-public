@@ -191,6 +191,15 @@ pub fn is_allowed_tag(name: &str, is_images_field: bool) -> bool {
     ALLOWED_TAGS.contains(&name) || (is_images_field && IMAGES_ONLY_TAGS.contains(&name))
 }
 
+#[must_use]
+pub fn is_allowed_attribute(tag: &str, name: &str) -> bool {
+    name == "class"
+        || matches!(
+            (tag, name),
+            ("img", "src" | "alt" | "width" | "height") | ("td" | "th", "colspan" | "rowspan")
+        )
+}
+
 /// Split a `class="..."` attribute value and return tokens not in `ALLOWED_CLASSES`.
 #[must_use]
 pub fn unknown_classes(class_attr: &str) -> Vec<&str> {

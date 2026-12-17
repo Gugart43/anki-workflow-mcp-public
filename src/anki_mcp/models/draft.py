@@ -15,6 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from anki_mcp.core.note_blocks import NoteBlock
+from anki_mcp.core.sanitize import escape_attribute_value, is_safe_img_src, sanitize_field
 from anki_mcp.core.tables import TableSpec, markdown_tables_to_html
 
 _EXTRACTOR_WRAPPER_RE = re.compile(
@@ -54,6 +55,10 @@ def clean_extractor_caption(text: str) -> str:
     )
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+def _clean_figure_text(text: str) -> str:
+    return sanitize_field(clean_extractor_caption(text), convert_markdown=False)[0]
 
 
 class ExtraNotes(BaseModel):
@@ -116,11 +121,11 @@ class MediaFigure(BaseModel):
     def render_html(self) -> str:
         """Render standard AnkiMBR <figure> tag with descriptive caption."""
         fn = self.filename.strip()
-        if not fn:
+        if not fn or not is_safe_img_src(fn):
             return ""
-        raw_cap = clean_extractor_caption(self.caption)
-        title_clean = clean_extractor_caption(self.title)
-        ctx_clean = clean_extractor_caption(self.context_link)
+        raw_cap = _clean_figure_text(self.caption)
+        title_clean = _clean_figure_text(self.title)
+        ctx_clean = _clean_figure_text(self.context_link)
 
         cap_parts: list[str] = []
         if title_clean and title_clean.lower() not in raw_cap.lower():
@@ -132,7 +137,7 @@ class MediaFigure(BaseModel):
         cap = " ".join(cap_parts).strip()
 
         clean_alt = re.sub(r"<[^>]+>", "", cap).strip()
-        escaped_alt = html.escape(clean_alt, quote=True)
+        escaped_alt = escape_attribute_value(clean_alt)
         alt_attr = f' alt="{escaped_alt}"'
 
         style_key = self.style.strip().lower()
@@ -141,13 +146,10 @@ class MediaFigure(BaseModel):
         elif style_key in _SEMANTIC_STYLE_CLASSES:
             fig_attr = f' class="{_SEMANTIC_STYLE_CLASSES[style_key]}"'
         else:
-            escaped_style = html.escape(self.style.strip(), quote=True)
-            fig_attr = f' style="{escaped_style}"'
+            fig_attr = ""
 
         if cap:
-            escaped_cap_style = html.escape(self.caption_style.strip(), quote=True)
-            cap_style = f' style="{escaped_cap_style}"' if self.caption_style else ""
-            cap_tag = f"<figcaption{cap_style}>{cap}</figcaption>"
+            cap_tag = f"<figcaption>{cap}</figcaption>"
         else:
             cap_tag = ""
         escaped_fn = html.escape(fn, quote=True)

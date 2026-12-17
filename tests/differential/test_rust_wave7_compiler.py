@@ -472,3 +472,32 @@ def test_quarantine_partition_parity(run_oracle: OracleRunner) -> None:
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "../x.png",
+        "https://example.invalid/x.png",
+        "data:image/png;base64,AAAA",
+        'x" onerror="alert(1).png',
+        "diag 1.png",
+    ],
+)
+def test_compile_rejects_unsafe_media_filename_like_python(
+    filename: str, run_oracle: OracleRunner
+) -> None:
+    draft = {
+        "tipo": "QA",
+        "enunciado_ou_sentenca": "Q",
+        "resposta": "R",
+        "figura": {"filename": filename, "caption": "Legenda"},
+    }
+    with pytest.raises(ValueError, match="Unsafe media filename"):
+        compile_drafts_to_csv([CardDraft.model_validate(draft)])
+    result = run_oracle.run_raw_process(
+        [{"op": "compile_drafts", "drafts": [draft]}],
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Unsafe media filename" in result.stderr

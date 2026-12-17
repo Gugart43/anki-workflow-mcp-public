@@ -71,6 +71,14 @@ pub fn clean_extractor_caption(text: &str) -> String {
     s.trim().to_string()
 }
 
+fn clean_figure_text(text: &str) -> String {
+    crate::sanitize::sanitize_field(&clean_extractor_caption(text), false, false).0
+}
+
+fn safe_figure_filename(filename: &str) -> bool {
+    crate::html_security::safe_img_src(filename)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MediaFigure {
@@ -92,13 +100,13 @@ pub struct MediaFigure {
 impl MediaFigure {
     pub fn render_html(&self) -> String {
         let fn_trimmed = self.filename.trim();
-        if fn_trimmed.is_empty() {
+        if fn_trimmed.is_empty() || !safe_figure_filename(fn_trimmed) {
             return String::new();
         }
 
-        let raw_cap = clean_extractor_caption(&self.caption);
-        let title_clean = clean_extractor_caption(&self.title);
-        let ctx_clean = clean_extractor_caption(&self.context_link);
+        let raw_cap = clean_figure_text(&self.caption);
+        let title_clean = clean_figure_text(&self.title);
+        let ctx_clean = clean_figure_text(&self.context_link);
 
         let raw_cap_lower = raw_cap.to_lowercase();
         let mut cap_parts: Vec<String> = Vec::new();
@@ -114,7 +122,7 @@ impl MediaFigure {
         let cap = cap_parts.join(" ").trim().to_string();
 
         let clean_alt = HTML_TAG_RE.replace_all(&cap, "");
-        let escaped_alt = html_escape_attr(clean_alt.trim());
+        let escaped_alt = crate::sanitize::escape_attribute_value(clean_alt.trim());
         let alt_attr = format!(r#" alt="{escaped_alt}""#);
 
         let style_key = self.style.trim().to_lowercase();
@@ -127,20 +135,13 @@ impl MediaFigure {
         } else if let Some(cls) = semantic_style_class(&style_key) {
             format!(r#" class="{cls}""#)
         } else {
-            let escaped_style = html_escape_attr(self.style.trim());
-            format!(r#" style="{escaped_style}""#)
+            String::new()
         };
 
         let cap_tag = if cap.is_empty() {
             String::new()
         } else {
-            let cap_style = if self.caption_style.is_empty() {
-                String::new()
-            } else {
-                let escaped_cap_style = html_escape_attr(self.caption_style.trim());
-                format!(r#" style="{escaped_cap_style}""#)
-            };
-            format!("<figcaption{cap_style}>{cap}</figcaption>")
+            format!("<figcaption>{cap}</figcaption>")
         };
 
         let escaped_fn = html_escape_attr(fn_trimmed);
@@ -155,6 +156,18 @@ pub fn render_media_figure(fig: &MediaFigure) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn figure_with_filename(filename: &str) -> MediaFigure {
+        MediaFigure {
+            filename: filename.to_string(),
+            caption: "Legenda".to_string(),
+            title: String::new(),
+            context_link: String::new(),
+            item_type: "figure".to_string(),
+            style: String::new(),
+            caption_style: String::new(),
+        }
+    }
 
     #[test]
     fn empty_or_whitespace_filename_returns_empty() {
@@ -195,7 +208,7 @@ mod tests {
         let rendered = render_media_figure(&fig);
         assert_eq!(
             rendered,
-            r#"<figure class="anki-figure"><img src="fig_01.png" alt="Figure 1: Shows &quot;A&quot; &amp; &#x27;B&#x27;  (Section 2)"><figcaption style="font-size: 90%"><b>Figure 1:</b> Shows "A" & 'B' <test> <i>(Section 2)</i></figcaption></figure>"#
+            r#"<figure class="anki-figure"><img src="fig_01.png" alt="Figure 1: Shows &quot;A&quot; &amp; &#x27;B&#x27; &lt;test&gt; (Section 2)"><figcaption><b>Figure 1:</b> Shows "A" &amp; 'B' &lt;test&gt; <i>(Section 2)</i></figcaption></figure>"#
         );
 
         let table_fig = MediaFigure {
@@ -211,5 +224,54 @@ mod tests {
             render_media_figure(&table_fig),
             r#"<figure class="anki-figure anki-table-figure"><img src="tbl.png" alt="Summary of Table 1"><figcaption>Summary of Table 1</figcaption></figure>"#
         );
+    }
+
+    #[test]
+    fn render_media_figure_rejects_unsafe_filenames() {
+        for filename in [
+            "a\"b.png",
+            "a&b<c>'d.png",
+            "https://example.invalid/x.png",
+            "data:image/png;base64,AAAA",
+            "javascript:alert(1).png",
+            "../x.png",
+            "dir/x.png",
+            "diag 1.png",
+        ] {
+            assert_eq!(render_media_figure(&figure_with_filename(filename)), "");
+        }
+    }
+
+    #[test]
+    fn render_media_figure_sanitizes_text_drops_css_and_preserves_entities() {
+        let mut fig = figure_with_filename("x.png");
+        fig.caption = r#"<b onclick="alert(1)">Legenda</b><script>alert(2)</script>"#.to_string();
+        fig.title = "T<script>x</script>".to_string();
+        fig.context_link = r#"<i onmouseover="x">Ctx</i>"#.to_string();
+        fig.style = r#"x" onload="y"#.to_string();
+        fig.caption_style = r#"p" onmouseover="q"#.to_string();
+        let rendered = render_media_figure(&fig);
+        assert!(!rendered.contains("<script"));
+        assert!(!rendered.contains("onclick"));
+        assert!(!rendered.contains("onmouseover"));
+        assert!(!rendered.contains("onload"));
+        assert!(!rendered.contains("style="));
+        assert!(rendered.contains("&lt;script&gt;"));
+        assert!(rendered.contains("<b>Legenda</b>"));
+
+        let mut entities = figure_with_filename("x.png");
+        entities.caption = r#"A &amp; B &copy; &#169; "C""#.to_string();
+        let rendered = render_media_figure(&entities);
+        assert!(rendered.contains(r#"alt="A &amp; B &copy; &#169; &quot;C&quot;""#));
+        assert!(!rendered.contains("&amp;amp;"));
+        assert!(!rendered.contains("&amp;copy;"));
+
+        let ambiguous = MediaFigure {
+            caption: "<!--><img src=x onerror=alert(1)>-->".to_string(),
+            ..figure_with_filename("x.png")
+        };
+        let rendered = render_media_figure(&ambiguous);
+        assert!(!rendered.contains("onerror"));
+        assert!(rendered.contains("&lt;img src=&quot;x&quot;&gt;"));
     }
 }

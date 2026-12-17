@@ -91,8 +91,8 @@
     },
     {
       "name": "anexo_c_unicode_line_separators_and_fs_whitespace",
-      "qa_csv": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\u2028Q1|R1|N||||\u0085\u001c\u000bQ2|R2|N||||",
-      "cloze_csv": "Sentença|Notas|Campo|Img|Ref|Tags\u2028\u001c\n{{c1::a}}|n|N|||",
+      "qa_csv": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas Q1|R1|N||||\u001c\u000bQ2|R2|N||||",
+      "cloze_csv": "Sentença|Notas|Campo|Img|Ref|Tags \u001c\n{{c1::a}}|n|N|||",
       "batch_id": "B04"
     }
   ],
@@ -138,6 +138,96 @@
       "text": "<b>Resumo</b> <cite>UpToDate 2024",
       "is_images_field": false,
       "convert_markdown": false
+    },
+    {
+      "name": "attribute_allowlist_mixed_case_style_and_handler",
+      "text": "<span class=alerta title=\"x\" style=\"color:red\" onclick=\"steal()\">A & B</span>",
+      "is_images_field": false,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_duplicate_src_and_handler",
+      "text": "<img src=\"x.png\" src=\"y.png\" onerror=\"x\">",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_slash_separator",
+      "text": "<img/src=x.png>",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_missing_whitespace_after_quote",
+      "text": "<img src=\"x\"onerror=\"alert(1)\">",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_boolean_class",
+      "text": "<span class>A</span>",
+      "is_images_field": false,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_closing_tag_handler",
+      "text": "<b onclick=alert(1)>A</b onclick=\"x\">",
+      "is_images_field": false,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_entity_encoded_and_traversal_src",
+      "text": "<img src=\"java&#115;cript:alert(1)\"><img src=\"../x.png\">",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_nonpositive_dimensions",
+      "text": "<img src=\"x.png\" width=\"0\"><td colspan=\"-1\">A</td>",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_quoted_gt_and_entities",
+      "text": "<img src=x.png alt=\"a > b & c &amp; d\">",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_malformed_unclosed_quote",
+      "text": "<b onclick=\"alert(1)>Alerta</b>",
+      "is_images_field": false,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_safe_media_and_spans",
+      "text": "<figure class=\"anki-figure\"><img src=\"fig_1.png\" alt=\"A &amp; B\" width=\"10\" height=\"20\"></figure><table><tr><td colspan=\"2\" rowspan=\"1\">A</td></tr></table>",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_html5_abrupt_comment_close",
+      "text": "<!--><img src=x onerror=alert(1)>-->",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_html5_dashed_comment_close",
+      "text": "<!---><img src=x onerror=alert(1)>",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_html5_bang_comment_close",
+      "text": "<!-- --!><img src=x onerror=alert(1)>",
+      "is_images_field": true,
+      "convert_markdown": false
+    },
+    {
+      "name": "attribute_inert_comment_markup_remains_masked",
+      "text": "<!-- <b onclick=\"x\"> inert </b> --><span class=\"alerta\">A</span>",
+      "is_images_field": false,
+      "convert_markdown": false
     }
   ],
   "check_csv": [
@@ -169,7 +259,43 @@
       "name": "canonical_v2_semantic_blocks_have_no_forbidden_tags",
       "note_type": "QA",
       "enforce_header": true,
-      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nQual o tratamento na janela de 4,5 h?|Alteplase EV|Neurologia|<section class=\"anki-note-section\"><h2 class=\"anki-kv-section\">Tratamento</h2><dl class=\"anki-kv\"><dt class=\"anki-kv-section\"><abbr title=\"Ativador do plasminogenio tecidual\">tPA</abbr></dt><dd>Alteplase EV</dd></dl><details class=\"anki-details\"><summary class=\"hint-summary\">Ver detalhe</summary><p>Janela de 4,5 h</p></details><h3>Notas</h3></section>||Ref|AVC\n"
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nQual o tratamento na janela de 4,5 h?|Alteplase EV|Neurologia|<section class=\"anki-note-section\"><h2 class=\"anki-kv-section\">Tratamento</h2><dl class=\"anki-kv\"><dt class=\"anki-kv-section\"><abbr>tPA</abbr></dt><dd>Alteplase EV</dd></dl><details class=\"anki-details\"><summary class=\"hint-summary\">Ver detalhe</summary><p>Janela de 4,5 h</p></details><h3>Notas</h3></section>||Ref|AVC\n"
+    },
+    {
+      "name": "attributes_forbidden_mixed_and_deduplicated",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|<b onclick=\"steal()\" style=\"color:red\">Alerta</b><b onclick=\"again()\">Outra</b>|Neuro|||Ref|tag\n"
+    },
+    {
+      "name": "attributes_unsafe_media_and_dimensions",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|Resposta|Neuro|<table><tr><td colspan=\"0\">A</td></tr></table>|<img src=\"java&#115;cript:alert(1)\"><img src=\"x.png\" width=\"0\">|Ref|tag\n"
+    },
+    {
+      "name": "attributes_malformed_unclosed_quote",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|<b onclick=\"alert(1)>Alerta</b>|Neuro|||Ref|tag\n"
+    },
+    {
+      "name": "attributes_safe_allowlist",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|<span class=\"alerta\">A</span>|Neuro|<table><tr><td colspan=\"2\" rowspan=\"1\">B</td></tr></table>|<figure class=\"anki-figure\"><img src=\"x.png\" alt=\"A &amp; B\" width=\"10\" height=\"20\"></figure>|Ref|tag\n"
+    },
+    {
+      "name": "attributes_comment_handler_is_not_scanned",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|Resposta|Neuro|<!-- <b onclick=\"x\"> --><span class=\"alerta\">A</span>||Ref|tag\n"
+    },
+    {
+      "name": "attributes_html5_abrupt_comment_close_is_scanned",
+      "note_type": "QA",
+      "enforce_header": true,
+      "csv_text": "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\nPergunta?|<!--><img src=x onerror=alert(1)>-->|Neuro|||Ref|tag\n"
     }
   ],
   "check_cloze": [

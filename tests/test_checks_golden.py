@@ -115,18 +115,6 @@ def test_csv_structure_golden(desc, csv_text, note_type, expected):
 
 @pytest.mark.parametrize("desc,html,catalog,expected", IMAGE_CASES)
 def test_images_golden(desc, html, catalog, expected):
-    # Under the AnkiMBR CSS variables contract, the legacy fixture containing
-    # inline style attributes now correctly triggers IMG.INLINE_STYLE (WARN).
-    if desc == "GOOD: properly namespaced image with caption":
-        expected = "WARN"
-        clean_html = (
-            '<figure><img src="statdx_ms_img_p9_1.jpeg" '
-            'alt="Figura sagital de placas venosas de EM (RM T2, corte axial).">'
-            "<figcaption>Figura sagital de placas venosas de EM (RM T2, corte axial).</figcaption></figure>"
-        )
-        clean_diags = images_mod.check_images_field(clean_html, catalog)
-        assert _highest(clean_diags) == "PASS"
-
     diags = images_mod.check_images_field(html, catalog)
     result = _highest(diags)
     assert result == expected, (

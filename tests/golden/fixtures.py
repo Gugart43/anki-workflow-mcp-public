@@ -220,7 +220,7 @@ CSV_CASES: list[tuple[str, str, str, str]] = [
         "GOOD: valid QA CSV with one data row",
         "Enunciado|Resposta|Campo de Estudo|Notas Adicionais|Imagens Relacionadas|Referências|Etiquetas\n"
         "Qual é o mecanismo de ação do etomidato?|Inibição do GABA-A|Medicina::Anestesiologia"
-        '|Estabilidade hemodinâmica.|<figure style="margin:4px 0"><img src="anest_img_p1_1.jpeg">'
+        '|Estabilidade hemodinâmica.|<figure class="anki-figure"><img src="anest_img_p1_1.jpeg">'
         "<figcaption>Figura 1</figcaption></figure>|Harrison 21st ed.|Anestesiologia::TIVA",
         "QA",
         "PASS",
@@ -251,9 +251,9 @@ IMAGE_CASES: list[tuple[str, str, set[str], str]] = [
     # GOOD: correct namespace + figcaption
     (
         "GOOD: properly namespaced image with caption",
-        '<figure style="margin:4px 0;text-align:center;">'
+        '<figure class="anki-figure">'
         '<img src="statdx_ms_img_p9_1.jpeg">'
-        '<figcaption style="font-size:0.85em;color:#9ca3af;font-style:italic;margin-top:3px;">'
+        '<figcaption>'
         "Figura sagital de placas venosas de EM (RM T2, corte axial)."
         "</figcaption></figure>",
         {"statdx_ms_img_p9_1.jpeg"},

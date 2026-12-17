@@ -17,7 +17,7 @@ import re
 from collections.abc import Iterator
 from typing import Literal
 
-from anki_mcp.core.vocab import ALLOWED_TAGS, IMAGES_ONLY_TAGS
+from anki_mcp.core.vocab import ALLOWED_TAGS, IMAGES_ONLY_TAGS, allowed_attrs_for
 
 # Allowed tags set
 _ALL_ALLOWED = ALLOWED_TAGS
@@ -58,6 +58,240 @@ _AUTO_CLOSE_TAGS = (
 _COMMENT_TOKEN = "__COMMENT_TOKEN_{}__"
 
 
+def is_safe_img_src(value: str) -> bool:
+    return (
+        bool(value)
+        and ".." not in value
+        and all(ch.isascii() and (ch.isalnum() or ch in "_-.") for ch in value)
+    )
+
+
+def _attribute_value_allowed(tag: str, name: str, value: str | None) -> bool:
+    if value is None:
+        return False
+    if tag == "img" and name == "src":
+        return is_safe_img_src(value)
+    if name in {"width", "height", "colspan", "rowspan"}:
+        return (
+            value.isascii()
+            and value.isdigit()
+            and any(ch != "0" for ch in value)
+        )
+    return True
+
+
+def escape_attribute_value(value: str) -> str:
+    escaped = re.sub(r"&(?!(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);)", "&amp;", value)
+    return (
+        escaped.replace('"', "&quot;")
+        .replace("'", "&#x27;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def _tag_spans(value: str) -> list[tuple[int, int, str | None]]:
+    spans: list[tuple[int, int, str | None]] = []
+    i = 0
+    while i < len(value):
+        if value[i] != "<":
+            i += 1
+            continue
+        start = i
+        if i + 1 >= len(value) or not (
+            value[i + 1] in "/!?" or (value[i + 1].isascii() and value[i + 1].isalpha())
+        ):
+            i += 1
+            continue
+        j = i + 1
+        quote: str | None = None
+        while j < len(value):
+            ch = value[j]
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+            elif ch in {'"', "'"}:
+                quote = ch
+            elif ch == ">":
+                break
+            j += 1
+        if j >= len(value):
+            spans.append((start, len(value), None))
+            break
+        spans.append((start, j + 1, value[start : j + 1]))
+        i = j + 1
+    return spans
+
+
+def _parse_tag(full: str) -> tuple[str, bool, bool, str] | None:
+    inner = full[1:-1].strip()
+    closing = inner.startswith("/")
+    if closing:
+        inner = inner[1:].lstrip()
+    self_closing = not closing and inner.rstrip().endswith("/")
+    if self_closing:
+        inner = inner.rstrip()[:-1].rstrip()
+    match = re.match(r"[a-zA-Z][a-zA-Z0-9]*", inner)
+    if match is None:
+        return None
+    return match.group(0).lower(), closing, self_closing, inner[match.end() :]
+
+
+def _is_ascii_whitespace(ch: str) -> bool:
+    return ch in " \t\n\r\f"
+
+
+def _parse_attributes(
+    tag: str, rest: str, closing: bool
+) -> tuple[list[tuple[str, str | None]], list[str]]:
+    allowed: list[tuple[str, str | None]] = []
+    forbidden: list[str] = []
+    seen: set[str] = set()
+    malformed = False
+    i = 0
+    while i < len(rest):
+        while i < len(rest) and _is_ascii_whitespace(rest[i]):
+            i += 1
+        if i >= len(rest):
+            break
+        if rest[i] == "/":
+            forbidden.append("/")
+            malformed = True
+            i += 1
+            continue
+        start = i
+        while (
+            i < len(rest)
+            and not _is_ascii_whitespace(rest[i])
+            and rest[i] not in "=/<>\"'`"
+        ):
+            i += 1
+        if start == i:
+            forbidden.append("?")
+            malformed = True
+            i += 1
+            continue
+        name = rest[start:i].lower()
+        while i < len(rest) and _is_ascii_whitespace(rest[i]):
+            i += 1
+        value: str | None = None
+        invalid_value = False
+        if i < len(rest) and rest[i] == "=":
+            i += 1
+            while i < len(rest) and _is_ascii_whitespace(rest[i]):
+                i += 1
+            if i >= len(rest):
+                forbidden.append(name)
+                malformed = True
+                seen.add(name)
+                break
+            if rest[i] in {'"', "'"}:
+                quote = rest[i]
+                i += 1
+                start = i
+                end = rest.find(quote, i)
+                if end < 0:
+                    value = rest[start:]
+                    i = len(rest)
+                    invalid_value = True
+                else:
+                    value = rest[start:end]
+                    i = end + 1
+                    if (
+                        i < len(rest)
+                        and not _is_ascii_whitespace(rest[i])
+                        and rest[i] != "/"
+                    ):
+                        forbidden.append("?")
+                        malformed = True
+            else:
+                start = i
+                while (
+                    i < len(rest)
+                    and not _is_ascii_whitespace(rest[i])
+                    and rest[i] not in "<>"
+                ):
+                    if rest[i] in "=\"'`":
+                        invalid_value = True
+                    i += 1
+                value = rest[start:i]
+                if start == i:
+                    invalid_value = True
+        if invalid_value:
+            forbidden.append(name)
+            malformed = True
+        else:
+            is_allowed = (
+                not closing
+                and name not in seen
+                and name in allowed_attrs_for(tag)
+                and _attribute_value_allowed(tag, name, value)
+            )
+            if is_allowed:
+                allowed.append((name, value))
+            else:
+                forbidden.append(name)
+        seen.add(name)
+    if malformed:
+        return [], forbidden
+    return allowed, forbidden
+
+
+def _sanitize_attributes(value: str) -> tuple[str, list[str]]:
+    output: list[str] = []
+    fixes: list[str] = []
+    last = 0
+    for start, end, full in _tag_spans(value):
+        output.append(value[last:start])
+        if full is None:
+            output.append(value[start:end].replace("<", "&lt;"))
+            fixes.append("escaped_malformed_tag")
+            last = end
+            continue
+        parsed = _parse_tag(full)
+        if parsed is None:
+            output.append(full)
+            last = end
+            continue
+        tag, closing, self_closing, rest = parsed
+        allowed, forbidden = _parse_attributes(tag, rest, closing)
+        if not forbidden and not rest.strip():
+            output.append(full)
+        elif closing:
+            output.append(f"</{tag}>")
+            fixes.extend(f"removed_attribute_{name}" for name in forbidden)
+        else:
+            replacement = [f"<{tag}"]
+            for name, attr_value in allowed:
+                replacement.append(f' {name}="{escape_attribute_value(attr_value or "")}"')
+            if self_closing:
+                replacement.append("/")
+            replacement.append(">")
+            output.append("".join(replacement))
+            fixes.extend(f"removed_attribute_{name}" for name in forbidden)
+        last = end
+    output.append(value[last:])
+    return "".join(output), fixes
+
+
+def find_forbidden_attributes(value: str) -> list[tuple[str, str]]:
+    forbidden: list[tuple[str, str]] = []
+    masked = _mask_comments(value, [])
+    for start, end, full in _tag_spans(masked):
+        if full is None:
+            match = re.match(r"</?([a-zA-Z][a-zA-Z0-9]*)", masked[start:end])
+            tag = match.group(1).lower() if match else "?"
+            forbidden.append((tag, "?"))
+            continue
+        parsed = _parse_tag(full)
+        if parsed is None:
+            continue
+        tag, closing, _self_closing, rest = parsed
+        _allowed, names = _parse_attributes(tag, rest, closing)
+        forbidden.extend((tag, name) for name in names)
+    return forbidden
+
+
 def _is_ascii_letter(ch: str) -> bool:
     return "a" <= ch <= "z" or "A" <= ch <= "Z"
 
@@ -66,77 +300,56 @@ def _is_ascii_alnum(ch: str) -> bool:
     return _is_ascii_letter(ch) or "0" <= ch <= "9"
 
 
-def _mask_comments(value: str, comments: list[str]) -> str:
-    """Replace every ``<!-- ... -->`` with a placeholder token, in one linear pass."""
-    out: list[str] = []
+def _comment_end(value: str, start: int) -> int | None:
+    if value.startswith("<!-->", start):
+        return start + 5
+    if value.startswith("<!--->", start):
+        return start + 6
+    ends = []
+    for marker in ("-->", "--!>"):
+        pos = value.find(marker, start + 4)
+        if pos >= 0:
+            ends.append(pos + len(marker))
+    return min(ends) if ends else None
+
+
+def _comment_spans(value: str) -> Iterator[tuple[int, int]]:
     pos = 0
-    n = len(value)
     while True:
         start = value.find("<!--", pos)
         if start < 0:
-            break
-        end = value.find("-->", start + 4)
-        if end < 0:
-            # No terminator from here on: no later ``<!--`` can close either.
-            break
+            return
+        end = _comment_end(value, start)
+        if end is None:
+            return
+        yield start, end
+        pos = end
+
+
+def _mask_comments(value: str, comments: list[str]) -> str:
+    """Replace every HTML5 comment with a placeholder token, in one linear pass."""
+    out: list[str] = []
+    pos = 0
+    for start, end in _comment_spans(value):
         out.append(value[pos:start])
         out.append(_COMMENT_TOKEN.format(len(comments)))
-        comments.append(value[start : end + 3])
-        pos = end + 3
+        comments.append(value[start:end])
+        pos = end
     if not out:
         return value
-    out.append(value[pos:n])
+    out.append(value[pos:])
     return "".join(out)
 
 
 def _iter_tags(value: str) -> Iterator[tuple[int, int, bool, str, bool]]:
-    """Yield ``(start, end, is_close, name, is_self_closing)`` for each HTML-looking tag.
-
-    Linear-time equivalent of the regex ``<(/?)([a-zA-Z][a-zA-Z0-9]*)((\\s+[^>]*?)?)(/?)>``
-    used before this scanner, including its acceptance rules:
-
-    * the tag name is ASCII ``[a-zA-Z][a-zA-Z0-9]*``;
-    * whatever follows the name up to the *first* ``>`` must be empty, exactly ``/``,
-      or start with whitespace — otherwise this ``<`` is plain text;
-    * a ``/`` right before ``>`` marks the tag self-closing.
-
-    Both ``str.find`` cursors only move forward, so the whole scan is O(n) even for
-    adversarial input such as ``"<a " * 8000`` (no ``>`` at all) or
-    ``"<ax" * 8000 + ">"`` (unterminated tag names).
-    """
-    n = len(value)
-    gt_pos = -1  # first '>' at or after the cursor below; -1 means "not resolved yet"
-    cursor = 0
-    while True:
-        start = value.find("<", cursor)
-        if start < 0:
-            return
-        pos = start + 1
-        is_close = False
-        if pos < n and value[pos] == "/":
-            is_close = True
-            pos += 1
-        if pos < n and _is_ascii_letter(value[pos]):
-            name_end = pos + 1
-            while name_end < n and _is_ascii_alnum(value[name_end]):
-                name_end += 1
-            if gt_pos < name_end:
-                gt_pos = value.find(">", name_end)
-                if gt_pos < 0:
-                    return  # no '>' ahead: no later '<' can close either
-            if name_end >= gt_pos:
-                is_self_closing = False
-            elif name_end + 1 == gt_pos and value[name_end] == "/":
-                is_self_closing = True
-            elif value[name_end].isspace():
-                is_self_closing = value[gt_pos - 1] == "/"
-            else:
-                cursor = start + 1
-                continue
-            yield (start, gt_pos + 1, is_close, value[pos:name_end], is_self_closing)
-            cursor = gt_pos + 1
+    for start, end, full in _tag_spans(value):
+        if full is None:
             continue
-        cursor = start + 1
+        parsed = _parse_tag(full)
+        if parsed is None:
+            continue
+        name, closing, self_closing, _rest = parsed
+        yield start, end, closing, name, self_closing
 
 
 def sanitize_field(
@@ -145,7 +358,7 @@ def sanitize_field(
     is_images_field: bool = False,
     convert_markdown: bool = True,
 ) -> tuple[str, list[str]]:
-    """Sanitize a single card field value for guaranteed CSV and HTML safety.
+    """Normalize a card field and remove active or unknown HTML attributes.
 
     Returns (sanitized_string, list_of_fixes_applied).
 
@@ -197,6 +410,8 @@ def sanitize_field(
     # Mask comments temporarily (linear scan, never backtracks)
     comments: list[str] = []
     value = _mask_comments(value, comments)
+    value, attribute_fixes = _sanitize_attributes(value)
+    fixes.extend(attribute_fixes)
 
     tokens: list[
         tuple[bool, str, str, bool, bool]

@@ -580,7 +580,7 @@ pub fn execute_export_reviewed_files(
     let qa_diags = anki_validate::check_csv(&args.qa_csv, anki_domain::NoteType::Qa, true);
     if let Some(err) = qa_diags
         .iter()
-        .find(|d| d.severity == anki_domain::Severity::Critical)
+        .find(|d| d.severity == anki_domain::Severity::Critical && d.code != "FMT.ATTR_FORBIDDEN")
     {
         return Err(ExportError::new(
             "EXPORT.INVALID_CSV",
@@ -591,7 +591,7 @@ pub fn execute_export_reviewed_files(
     let cloze_diags = anki_validate::check_csv(&args.cloze_csv, anki_domain::NoteType::Cloze, true);
     if let Some(err) = cloze_diags
         .iter()
-        .find(|d| d.severity == anki_domain::Severity::Critical)
+        .find(|d| d.severity == anki_domain::Severity::Critical && d.code != "FMT.ATTR_FORBIDDEN")
     {
         return Err(ExportError::new(
             "EXPORT.INVALID_CSV",

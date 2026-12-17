@@ -73,24 +73,6 @@ thread_local! {
     static ATTR_REJECTED: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(crate) fn safe_style(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    ![
-        "url",
-        "expression",
-        "import",
-        "behavior",
-        "binding",
-        "javascript",
-        "vbscript",
-    ]
-    .iter()
-    .any(|s| lower.contains(s))
-        && value.chars().all(|c| {
-            c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || ":;#%.,()-".contains(c)
-        })
-}
-
 pub(crate) fn safe_img_src(value: &str) -> bool {
     !value.is_empty()
         && !value.contains("..")
@@ -104,11 +86,11 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
 
     builder.tags(ALLOWED_TAGS.iter().copied().collect());
     builder.clean_content_tags(CLEAN_CONTENT_TAGS.iter().copied().collect());
-    builder.generic_attributes(HashSet::from(["title", "style"]));
+    builder.generic_attributes(HashSet::new());
     builder.tag_attributes(HashMap::from([
-        ("img", HashSet::from(["src", "alt"])),
-        ("th", HashSet::from(["colspan", "rowspan", "scope"])),
-        ("td", HashSet::from(["colspan", "rowspan", "scope"])),
+        ("img", HashSet::from(["src", "alt", "width", "height"])),
+        ("th", HashSet::from(["colspan", "rowspan"])),
+        ("td", HashSet::from(["colspan", "rowspan"])),
     ]));
     builder.allowed_classes(HashMap::from([
         (
@@ -211,18 +193,11 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
 
     builder.attribute_filter(|tag, attr, val| {
         let allowed = match (tag, attr) {
-            (_, "style") => safe_style(val),
-            // `title`/`alt` recebem texto livre: `<` e `>` já decodificados pelo parser não
-            // escapam de um valor de atributo entre aspas, e o serializador re-escapa
-            // (`&lt;`, `&gt;`, `&amp;`, `&quot;`). Quebra real de atributo viraria atributo
-            // separado e é pega pela comparação estrutural. Rejeitar `>` aqui transformava
-            // `title="a &gt; b"` em falso-positivo.
-            (_, "title") | ("img", "alt") => true,
+            ("img", "alt") => true,
             ("img", "src") => safe_img_src(val),
-            ("th" | "td", "colspan" | "rowspan") => {
-                !val.is_empty() && val.bytes().all(|c| c.is_ascii_digit())
+            ("img", "width" | "height") | ("th" | "td", "colspan" | "rowspan") => {
+                val.bytes().all(|c| c.is_ascii_digit()) && val.bytes().any(|c| c != b'0')
             }
-            ("th" | "td", "scope") => matches!(val, "row" | "col" | "rowgroup" | "colgroup"),
             _ => true,
         };
         if allowed {
@@ -354,6 +329,9 @@ pub fn has_unsafe_html(value: &str) -> bool {
     // chama [`html_field_limit_violation`] ANTES deste ponto — é o que `quality` e
     // `draft_compile` fazem.
     if html_field_limit_violation(value).is_some() {
+        return true;
+    }
+    if !crate::sanitize::find_forbidden_attributes(value).is_empty() {
         return true;
     }
     ATTR_REJECTED.with(|flag| flag.set(false));
@@ -801,7 +779,9 @@ mod tests {
             "<table class=\"anki-table\"><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>",
             "<figure class=\"anki-figure\"><img src=\"fig1.png\" alt=\"Foto\"><figcaption>Legenda</figcaption></figure>",
             "<figure class=\"anki-figure anki-table-figure\"><img src=\"tbl1.png\" alt=\"Tabela\"></figure>",
-            "<span class=\"destaque\" style=\"color: red\">Destaque seguro</span>",
+            "<span class=\"destaque\">Destaque seguro</span>",
+            "<img src=\"fig1.png\" alt=\"Foto\" width=\"10\" height=\"20\">",
+            "<table><tr><td colspan=\"2\" rowspan=\"1\">A</td></tr></table>",
         ];
 
         for case in safe_cases {
@@ -915,6 +895,12 @@ mod tests {
             "<span class=\"destaque evil-class\">Texto</span>",
             "<p id=\"custom-id\">Texto</p>",
             "<p data-bind=\"x\">Texto</p>",
+            "<span title=\"x\">Texto</span>",
+            "<span style=\"color:red\">Texto</span>",
+            "<td scope=\"row\">Texto</td>",
+            "<span class>Texto</span>",
+            "<img src=\"x.png\" src=\"y.png\">",
+            "<img/src=x.png>",
         ];
 
         for case in unknown_cases {
@@ -941,10 +927,9 @@ mod tests {
             // espaço dentro do valor de atributo (o sanitizador colapsa classes)
             "<span class=\"destaque \">Destaque</span>",
             "<span class=\"  destaque   cloze  \">Destaque</span>",
-            // entidades em atributos
-            "<span title=\"a &gt; b\">Comparação</span>",
-            "<span title=\"a &amp; b\">Comercial</span>",
-            "<span title='a &quot;b&quot; c'>Aspas</span>",
+            "<img src=\"fig1.png\" alt=\"a &gt; b\">",
+            "<img src=\"fig1.png\" alt=\"a &amp; b\">",
+            "<img src=\"fig1.png\" alt='a &quot;b&quot; c'>",
             // auto-fechamento de elementos vazios
             "<p>Linha<BR>quebra</p>",
             "<p>Linha<BR/>quebra</p>",
