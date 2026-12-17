@@ -30,8 +30,15 @@ parity:
     cargo build --locked --features oracle -p anki-workflow-mcp
     uv run --locked pytest tests/differential/
 
-# Gate completo pré-PR (100% equivalente ao CI)
-check: rust-check py-check parity
+# Gate completo pré-PR (Rust, Python, paridade e preview de temas)
+check: rust-check py-check parity theme-preview-check
+
+# Gate do preview de temas (espelha o job `theme-preview` do CI)
+theme-preview-check:
+    npm --prefix tools/anki-theme-preview-mcp ci --ignore-scripts
+    npm --prefix tools/anki-theme-preview-mcp run typecheck
+    npm --prefix tools/anki-theme-preview-mcp test
+    npm --prefix tools/anki-theme-preview-mcp audit --audit-level=high
 
 # Build release do binário primário Rust
 build-release:

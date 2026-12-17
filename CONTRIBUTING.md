@@ -36,7 +36,7 @@ just setup
 
 ## Validação pré-PR
 
-Antes de abrir um PR, execute o gate unificado (espelha exatamente `.github/workflows/ci.yml`):
+Antes de abrir um PR, execute o gate unificado local (o CI adiciona a matriz Linux/Windows e os contratos TypeScript de `.github/workflows/ci.yml`):
 
 ```bash
 just check
@@ -46,6 +46,7 @@ Receitas individuais disponíveis no `justfile`:
 - `just rust-check` — `cargo fmt --check`, `clippy -D warnings` e `cargo test --workspace --locked`
 - `just py-check` — `ruff check`, `mypy src` e `pytest --ignore=tests/differential`
 - `just parity` — compila o binário Rust (`--locked --features oracle`) e executa `tests/differential/`
+- `just theme-preview-check` — instala com `npm ci --ignore-scripts` e executa typecheck, testes Vitest e auditoria npm de `tools/anki-theme-preview-mcp`
 - `just contracts-check` — detecta drift nos contratos legados sem falsos positivos em `server_meta.json`
 - `just build-release` — gera o binário otimizado `target/release/anki-workflow-mcp`
 - `just fmt` — formata tanto Rust quanto Python

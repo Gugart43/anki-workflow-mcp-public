@@ -25,6 +25,7 @@ jobs:
       mcp_contract: ${{ steps.filter.outputs.mcp_contract }}
       contracts: ${{ steps.filter.outputs.contracts }}
       npm: ${{ steps.filter.outputs.npm }}
+      theme_preview: ${{ steps.filter.outputs.theme_preview }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +54,9 @@ jobs:
               - '.github/workflows/ci.yml'
             npm:
               - 'npm/**'
+              - '.github/workflows/ci.yml'
+            theme_preview:
+              - 'tools/anki-theme-preview-mcp/**'
               - '.github/workflows/ci.yml'
 
   rust:
@@ -343,10 +347,44 @@ jobs:
         shell: bash
         run: node --test npm/test/*.test.mjs
 
+  theme-preview:
+    name: Theme Preview MCP (ubuntu-latest)
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.theme_preview == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tools/anki-theme-preview-mcp/package-lock.json
+
+      - name: Install Theme Preview dependencies (frozen)
+        working-directory: tools/anki-theme-preview-mcp
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck Theme Preview
+        working-directory: tools/anki-theme-preview-mcp
+        run: npm run typecheck
+
+      - name: Test Theme Preview
+        working-directory: tools/anki-theme-preview-mcp
+        run: npm test
+
+      - name: Audit Theme Preview dependencies
+        working-directory: tools/anki-theme-preview-mcp
+        run: npm audit --audit-level=high
+
   test:
     name: Test (${{ matrix.os }})
     # Protected required check aggregate (fail-closed)
-    needs: [changes, rust, python, parity, mcp-contract-ts, schema-drift, npm]
+    needs: [changes, rust, python, parity, mcp-contract-ts, schema-drift, npm, theme-preview]
     if: ${{ always() }}
     strategy:
       fail-fast: false
@@ -362,12 +400,14 @@ jobs:
           MCP_CONTRACT_CHANGED: ${{ needs.changes.outputs.mcp_contract }}
           CONTRACTS_CHANGED: ${{ needs.changes.outputs.contracts }}
           NPM_CHANGED: ${{ needs.changes.outputs.npm }}
+          THEME_PREVIEW_CHANGED: ${{ needs.changes.outputs.theme_preview }}
           RUST_RESULT: ${{ needs.rust.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           PARITY_RESULT: ${{ needs.parity.result }}
           MCP_CONTRACT_TS_RESULT: ${{ needs.mcp-contract-ts.result }}
           SCHEMA_DRIFT_RESULT: ${{ needs.schema-drift.result }}
           NPM_RESULT: ${{ needs.npm.result }}
+          THEME_PREVIEW_RESULT: ${{ needs.theme-preview.result }}
         shell: bash
         run: |
           test "$CHANGES_RESULT" = "success"
@@ -388,5 +428,10 @@ jobs:
             test "$NPM_RESULT" = "success"
           else
             test "$NPM_RESULT" = "success" -o "$NPM_RESULT" = "skipped"
+          fi
+          if [ "$EVENT_NAME" = "push" ] || [ "$THEME_PREVIEW_CHANGED" = "true" ]; then
+            test "$THEME_PREVIEW_RESULT" = "success"
+          else
+            test "$THEME_PREVIEW_RESULT" = "success" -o "$THEME_PREVIEW_RESULT" = "skipped"
           fi
 

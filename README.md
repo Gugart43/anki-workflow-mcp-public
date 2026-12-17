@@ -91,7 +91,7 @@ O repositório disponibiliza o binário auxiliar Rust `export-schemas` (executá
 
 ### Frentes TypeScript/Node Desacopladas (Sem `package.json` na Raiz)
 
-Para manter o núcleo Rust purista e livre de dependências Node na raiz do repositório (não há `package.json` na raiz e `just rust-check` não exige Node), o ferramental TypeScript é estritamente particionado em 3 frentes desacopladas:
+Para manter o núcleo Rust purista e livre de dependências Node na raiz do repositório (não há `package.json` na raiz e `just rust-check` não exige Node), o ferramental TypeScript é estritamente particionado em 4 frentes desacopladas:
 
 1. **`tests/mcp-contract-ts` (Harness E2E Vitest):**
    - Suíte E2E construída com Vitest e `@modelcontextprotocol/sdk` conectada ao binário nativo compilado via `StdioClientTransport`.
@@ -103,6 +103,9 @@ Para manter o núcleo Rust purista e livre de dependências Node na raiz do repo
    - Launcher `npx` fino multiplataforma (`@gugart43/anki-workflow-mcp`) baseado em `optionalDependencies` por plataforma/arquitetura (Linux x64, Linux ARM64, Windows x64, macOS arm64/x64), sem scripts de ciclo de vida (`postinstall`).
    - Distribui 5 pacotes de plataforma nativa: `@gugart43/anki-workflow-mcp-linux-x64-gnu` (`x86_64-unknown-linux-gnu`), `@gugart43/anki-workflow-mcp-linux-arm64-gnu` (`aarch64-unknown-linux-gnu`), `@gugart43/anki-workflow-mcp-win32-x64` (`x86_64-pc-windows-msvc`), `@gugart43/anki-workflow-mcp-darwin-arm64` (`aarch64-apple-darwin`) e `@gugart43/anki-workflow-mcp-darwin-x64` (`x86_64-apple-darwin`).
    - Verifica integridade SHA-256 dos binários, não realiza download em runtime e aceita `ANKI_WORKFLOW_MCP_BIN` como override local explícito (detalhes em [npm/README.md](npm/README.md)).
+4. **`tools/anki-theme-preview-mcp` (Preview de temas e contraste WCAG):**
+   - Servidor MCP Node/TypeScript para geração de preview Light/Dark e validação de contraste, com testes Vitest.
+   - O CI executa `npm ci --ignore-scripts`, typecheck, testes e `npm audit --audit-level=high`; o Dependabot monitora o pacote semanalmente (`just theme-preview-check`).
 
 ---
 
@@ -170,6 +173,7 @@ tests/
   mcp-contract-ts/      Harness E2E Vitest com @modelcontextprotocol/sdk via StdioClientTransport
 tools/
   codegen-ts/           Codegen de tipos TypeScript a partir de JSON Schemas do Rust (schemars + json2ts)
+  anki-theme-preview-mcp/ Preview MCP de temas Light/Dark e contraste WCAG (Node/TypeScript)
 npm/
   anki-workflow-mcp/    Launcher npx fino multiplataforma via optionalDependencies (sem postinstall)
 docs/                   Documentação arquitetural, guias de qualidade e ADRs
